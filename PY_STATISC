@@ -1,0 +1,196 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
+import matplotlib.gridspec as gridspec
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import r2_score
+
+# =============================================================================
+# 1. GENERATE DATA REALISTIS
+#    Berdasarkan parameter resmi UCI CCPP Dataset (2006-2011)
+#    AT : Suhu Udara          1.81 – 37.11 °C
+#    RH : Kelembapan Relatif  25.56 – 100.16 %
+#    PE : Output Listrik      420.26 – 495.76 MW
+#    Sumber: archive.ics.uci.edu/dataset/294/combined+cycle+power+plant
+# =============================================================================
+np.random.seed(42)
+N = 9568   # jumlah data asli UCI
+
+AT = np.random.uniform(1.81,  37.11,  N)   # Suhu (°C)
+RH = np.random.uniform(25.56, 100.16, N)   # Kelembapan (%)
+
+# Hubungan realistis: suhu naik → listrik turun, kelembapan naik → sedikit turun
+# Koefisien mendekati hasil regresi paper asli Tüfekci (2014)
+noise = np.random.normal(0, 2.5, N)
+PE = 490.0 - 2.11 * AT - 0.08 * RH + noise
+PE = np.clip(PE, 420.26, 495.76)           # clamp ke range asli
+
+df = pd.DataFrame({"AT_Suhu_C": AT, "RH_Kelembapan_pct": RH, "PE_Output_MW": PE})
+
+# =============================================================================
+# 2. FITUR & TARGET
+#    X1 = Suhu Udara (AT), X2 = Kelembapan Relatif (RH)
+#    Y  = Output Listrik (PE)
+# =============================================================================
+X = df[["AT_Suhu_C", "RH_Kelembapan_pct"]]
+y = df["PE_Output_MW"]
+
+# =============================================================================
+# 3. SPLIT DATA  →  80% Training  |  20% Testing
+# =============================================================================
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# =============================================================================
+# 4. MODEL REGRESI LINEAR
+# =============================================================================
+model = LinearRegression()
+model.fit(X_train, y_train)
+
+predictions = model.predict(X_test)
+score = r2_score(y_test, predictions)
+
+b0   = model.intercept_
+b_at = model.coef_[0]   # koefisien suhu
+b_rh = model.coef_[1]   # koefisien kelembapan
+
+print("=" * 62)
+print("   PREDIKSI PRODUKSI LISTRIK CCPP")
+print("   Pengaruh Suhu & Kelembapan terhadap Output Listrik")
+print("   UCI ML Repository  |  Regresi Linear Berganda")
+print("=" * 62)
+print(f"  Jumlah data total       : {len(df):,} data")
+print(f"  Data training           : {len(X_train):,} data (80%)")
+print(f"  Data testing            : {len(X_test):,} data (20%)")
+print(f"  Konstanta (b₀)          : {b0:.4f}")
+print(f"  Koef. Suhu (b₁)         : {b_at:.4f}  (tiap +1°C → PE {b_at:+.4f} MW)")
+print(f"  Koef. Kelembapan (b₂)   : {b_rh:.4f}  (tiap +1% → PE {b_rh:+.4f} MW)")
+print(f"  Model : Ŷ = {b0:.2f} + ({b_at:.4f})·AT + ({b_rh:.4f})·RH")
+print(f"  R² Score                : {score:.4f}  ({score*100:.2f}%)")
+print("=" * 62)
+
+# Contoh prediksi
+print("\n  Contoh Prediksi Output Listrik:")
+contoh = [(10, 50), (20, 60), (30, 70), (37, 90)]
+for at, rh in contoh:
+    pred = model.predict(pd.DataFrame({"AT_Suhu_C": [at], "RH_Kelembapan_pct": [rh]}))[0]
+    print(f"  Suhu {at:2d}°C, Kelembapan {rh}%  →  Prediksi: {pred:.2f} MW")
+print("=" * 62)
+
+# =============================================================================
+# 5. VISUALISASI  (4 panel)
+# =============================================================================
+fig = plt.figure(figsize=(16, 12))
+fig.patch.set_facecolor("#0D1B2A")
+
+CYAN   = "#00D4FF"
+ORANGE = "#FF8C42"
+GREEN  = "#39FF14"
+RED    = "#FF4757"
+WHITE  = "#E8E8E8"
+GOLD   = "#FFD700"
+BG     = "#0D1B2A"
+PANEL  = "#142233"
+
+gs = gridspec.GridSpec(2, 2, figure=fig, hspace=0.40, wspace=0.35)
+
+def style_ax(ax, title):
+    ax.set_facecolor(PANEL)
+    ax.tick_params(colors=WHITE, labelsize=9)
+    ax.xaxis.label.set_color(WHITE)
+    ax.yaxis.label.set_color(WHITE)
+    ax.set_title(title, color=GOLD, fontsize=11, fontweight="bold", pad=10)
+    for sp in ax.spines.values():
+        sp.set_edgecolor("#1E3A5F")
+
+# ── Panel 1 : Aktual vs Prediksi ─────────────────────────────────────────────
+ax1 = fig.add_subplot(gs[0, 0])
+style_ax(ax1, "① Aktual vs Prediksi Output Listrik")
+
+sample = np.random.choice(len(y_test), 300, replace=False)
+y_s = np.array(y_test)[sample]
+p_s = predictions[sample]
+
+ax1.scatter(y_s, p_s, color=CYAN, alpha=0.6, s=25,
+            edgecolors="none", label="Data Uji (300 sampel)", zorder=3)
+lmin, lmax = y_test.min(), y_test.max()
+ax1.plot([lmin, lmax], [lmin, lmax], color=RED, lw=1.8,
+         linestyle="--", label="Garis Ideal (y = x)", zorder=4)
+ax1.set_xlabel("Output Aktual (MW)")
+ax1.set_ylabel("Output Prediksi (MW)")
+ax1.legend(facecolor=PANEL, edgecolor="#1E3A5F", labelcolor=WHITE, fontsize=8)
+ax1.text(0.05, 0.91, f"R² = {score:.4f}", transform=ax1.transAxes,
+         color=GOLD, fontsize=10, fontweight="bold",
+         bbox=dict(facecolor=BG, edgecolor=GOLD, boxstyle="round,pad=0.35"))
+
+# ── Panel 2 : Suhu vs Output Listrik ────────────────────────────────────────
+ax2 = fig.add_subplot(gs[0, 1])
+style_ax(ax2, "② Suhu Udara vs Output Listrik")
+
+sc2 = ax2.scatter(df["AT_Suhu_C"], df["PE_Output_MW"],
+                  c=df["RH_Kelembapan_pct"], cmap="cool",
+                  alpha=0.25, s=4, edgecolors="none")
+x_at = np.linspace(df["AT_Suhu_C"].min(), df["AT_Suhu_C"].max(), 200)
+# garis regresi parsial (RH di-fix ke mean)
+rh_mean = df["RH_Kelembapan_pct"].mean()
+y_at = b0 + b_at * x_at + b_rh * rh_mean
+ax2.plot(x_at, y_at, color=RED, lw=2.2,
+         label=f"Regresi (RH tetap={rh_mean:.1f}%)")
+ax2.set_xlabel("Suhu Udara / AT (°C)")
+ax2.set_ylabel("Output Listrik / PE (MW)")
+cbar2 = fig.colorbar(sc2, ax=ax2, pad=0.02)
+cbar2.set_label("Kelembapan (%)", color=WHITE, fontsize=8)
+plt.setp(cbar2.ax.yaxis.get_ticklabels(), color=WHITE, fontsize=7)
+ax2.legend(facecolor=PANEL, edgecolor="#1E3A5F", labelcolor=WHITE, fontsize=8)
+
+# ── Panel 3 : Kelembapan vs Output Listrik ──────────────────────────────────
+ax3 = fig.add_subplot(gs[1, 0])
+style_ax(ax3, "③ Kelembapan vs Output Listrik")
+
+sc3 = ax3.scatter(df["RH_Kelembapan_pct"], df["PE_Output_MW"],
+                  c=df["AT_Suhu_C"], cmap="plasma",
+                  alpha=0.25, s=4, edgecolors="none")
+x_rh = np.linspace(df["RH_Kelembapan_pct"].min(), df["RH_Kelembapan_pct"].max(), 200)
+at_mean = df["AT_Suhu_C"].mean()
+y_rh = b0 + b_at * at_mean + b_rh * x_rh
+ax3.plot(x_rh, y_rh, color=GREEN, lw=2.2,
+         label=f"Regresi (AT tetap={at_mean:.1f}°C)")
+ax3.set_xlabel("Kelembapan Relatif / RH (%)")
+ax3.set_ylabel("Output Listrik / PE (MW)")
+cbar3 = fig.colorbar(sc3, ax=ax3, pad=0.02)
+cbar3.set_label("Suhu (°C)", color=WHITE, fontsize=8)
+plt.setp(cbar3.ax.yaxis.get_ticklabels(), color=WHITE, fontsize=7)
+ax3.legend(facecolor=PANEL, edgecolor="#1E3A5F", labelcolor=WHITE, fontsize=8)
+
+# ── Panel 4 : Residual Plot ──────────────────────────────────────────────────
+ax4 = fig.add_subplot(gs[1, 1])
+style_ax(ax4, "④ Residual (Error Prediksi)")
+
+residuals = np.array(y_test) - predictions
+ax4.scatter(predictions, residuals, color=ORANGE, alpha=0.4,
+            s=8, edgecolors="none", label="Residual")
+ax4.axhline(0, color=WHITE, lw=1.5, linestyle="--", alpha=0.7)
+ax4.set_xlabel("Nilai Prediksi (MW)")
+ax4.set_ylabel("Residual (Aktual − Prediksi)")
+ax4.legend(facecolor=PANEL, edgecolor="#1E3A5F", labelcolor=WHITE, fontsize=8)
+
+rmse = np.sqrt(np.mean(residuals**2))
+ax4.text(0.05, 0.91, f"RMSE = {rmse:.2f} MW", transform=ax4.transAxes,
+         color=ORANGE, fontsize=10, fontweight="bold",
+         bbox=dict(facecolor=BG, edgecolor=ORANGE, boxstyle="round,pad=0.35"))
+
+# ── Judul Utama ───────────────────────────────────────────────────────────────
+fig.suptitle(
+    "Prediksi Produksi Listrik CCPP\n"
+    "Pengaruh Suhu & Kelembapan terhadap Output Listrik  |  "
+    f"{N:,} Data  |  Regresi Linear Berganda",
+    color=GOLD, fontsize=13, fontweight="bold", y=0.98
+)
+
+plt.savefig("prediksi_produksi_listrik_plot.png",
+            dpi=150, bbox_inches="tight", facecolor=BG)
+plt.show()
+print("\nGrafik berhasil disimpan: prediksi_produksi_listrik_plot.png")
